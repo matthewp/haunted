@@ -1,7 +1,85 @@
-import { component, html, useEffect, useState } from "../src/haunted.js";
+import {
+  component,
+  html,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "../src/haunted.js";
 import { fixture, fixtureCleanup, expect, nextFrame } from "@open-wc/testing";
 
 describe("useEffect", () => {
+  it("restarts effects once when the same element reconnects", async () => {
+    const events: string[] = [];
+    function App() {
+      useLayoutEffect(() => {
+        events.push("layout");
+        return () => events.push("layout cleanup");
+      }, []);
+      useEffect(() => {
+        events.push("effect");
+        return () => events.push("effect cleanup");
+      }, [1]);
+      return html`Test`;
+    }
+
+    customElements.define("reconnect-effects-test", component(App));
+    const el = await fixture<HTMLElement>(
+      html`<reconnect-effects-test></reconnect-effects-test>`
+    );
+    const parent = el.parentNode!;
+    el.remove();
+    parent.appendChild(el);
+    await nextFrame();
+    expect(events).to.deep.equal([
+      "layout",
+      "effect",
+      "layout cleanup",
+      "effect cleanup",
+      "layout",
+      "effect",
+    ]);
+  });
+
+  it("stops the effect pass when an effect removes its host", async () => {
+    const events: string[] = [];
+    function App(host: HTMLElement) {
+      useEffect(() => {
+        events.push("start");
+        host.remove();
+        return () => events.push("cleanup");
+      }, []);
+      useEffect(() => {
+        events.push("later");
+      }, []);
+    }
+
+    customElements.define("remove-in-effect-test", component(App));
+    await fixture(
+      html`<div><remove-in-effect-test></remove-in-effect-test></div>`
+    );
+    await nextFrame();
+    expect(events).to.deep.equal(["start", "cleanup"]);
+  });
+
+  it("skips replacement effects when cleanup removes the host", async () => {
+    const events: number[] = [];
+    let setValue: (value: number) => void;
+    function App(host: HTMLElement) {
+      const [value, set] = useState(0);
+      setValue = set;
+      useLayoutEffect(() => {
+        events.push(value);
+        return () => host.remove();
+      }, [value]);
+    }
+
+    customElements.define("remove-in-cleanup-test", component(App));
+    await fixture(html`<remove-in-cleanup-test></remove-in-cleanup-test>`);
+    setValue!(1);
+    await nextFrame();
+    expect(events).to.deep.equal([0]);
+  });
+
   it("Memoizes values", async () => {
     const tag = "memo-effect-test";
     let effects = 0;
