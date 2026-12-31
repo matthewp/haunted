@@ -1,4 +1,5 @@
 import { Hook } from "./hook";
+import { generationOf } from "./lifecycle";
 import { setCurrent, clear } from "./interface";
 import {
   hookSymbol,
@@ -35,9 +36,11 @@ class State<H = unknown> {
   }
 
   _runEffects(phase: EffectsSymbols): void {
+    const generation = generationOf(this);
     let effects = this[phase];
     setCurrent(this);
     for (let effect of effects) {
+      if (generation !== generationOf(this)) break;
       effect.call(this);
     }
     clear();

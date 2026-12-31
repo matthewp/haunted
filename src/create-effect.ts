@@ -1,4 +1,5 @@
 import { Hook, hook } from "./hook";
+import { generationOf } from "./lifecycle";
 import { State, Callable } from "./state";
 
 type Effect = (this: State) => void | VoidFunction | Promise<void>;
@@ -36,13 +37,25 @@ function createEffect(setEffects: (state: State, cb: Callable) => void) {
       }
 
       run(): void {
-        this.teardown();
+        const generation = generationOf(this.state);
+        this.cleanup();
+        if (generation !== generationOf(this.state)) return;
+
         this._teardown = this.callback.call(this.state);
+        // The callback can remove its own host before returning its cleanup.
+        if (generation !== generationOf(this.state)) this.cleanup();
       }
 
       teardown(): void {
-        if (typeof this._teardown === "function") {
-          this._teardown();
+        this.lastValues = undefined;
+        this.cleanup();
+      }
+
+      private cleanup(): void {
+        const cleanup = this._teardown;
+        this._teardown = undefined;
+        if (typeof cleanup === "function") {
+          cleanup.call(this);
         }
       }
 

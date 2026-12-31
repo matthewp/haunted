@@ -1,4 +1,5 @@
 import { State } from "./state";
+import { generationOf, invalidate } from "./lifecycle";
 import {
   commitSymbol,
   phaseSymbol,
@@ -59,12 +60,18 @@ abstract class BaseScheduler<
 
   update(): void {
     if (this._updateQueued) return;
+    // A queued phase can outlive a disconnect and even a subsequent reconnect.
+    const generation = generationOf(this.state);
     read(() => {
+      if (generation !== generationOf(this.state)) return;
       let result = this.handlePhase(updateSymbol);
+      if (generation !== generationOf(this.state)) return;
       write(() => {
+        if (generation !== generationOf(this.state)) return;
         this.handlePhase(commitSymbol, result);
 
         write(() => {
+          if (generation !== generationOf(this.state)) return;
           this.handlePhase(effectsSymbol);
         });
       });
@@ -79,10 +86,14 @@ abstract class BaseScheduler<
   handlePhase(phase: Phase, arg?: unknown) {
     this[phaseSymbol] = phase;
     switch (phase) {
-      case commitSymbol:
+      case commitSymbol: {
+        const generation = generationOf(this.state);
         this.commit(arg);
-        this.runEffects(layoutEffectsSymbol);
+        if (generation === generationOf(this.state)) {
+          this.runEffects(layoutEffectsSymbol);
+        }
         return;
+      }
       case updateSymbol:
         return this.render();
       case effectsSymbol:
@@ -101,6 +112,8 @@ abstract class BaseScheduler<
   abstract commit(result: unknown): void;
 
   teardown(): void {
+    invalidate(this.state);
+    this._updateQueued = false;
     this.state.teardown();
   }
 }

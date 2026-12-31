@@ -57,6 +57,10 @@ function makeComponent(render: RenderFunction): Creator {
       this.frag = frag;
     }
 
+    update(): void {
+      if (this.host.isConnected) super.update();
+    }
+
     commit(result: unknown): void {
       render(result, this.frag);
     }
